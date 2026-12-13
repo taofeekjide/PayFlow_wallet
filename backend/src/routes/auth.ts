@@ -585,7 +585,7 @@ router.post("/reset-password", async (req, res) => {
     console.error("Password reset failed:", error);
 
     return res.status(500).json({
-      message: "Could not reset your password. Please try again.",
+      message: "Could not reset your password. Please check your 8-digit code or try again.",
     });
   } finally {
     client?.release();
@@ -731,7 +731,7 @@ router.post("/verify-email", async (req, res) => {
     console.error("Email verification failed:", error);
 
     return res.status(500).json({
-      message: "Could not verify your email address. Please try again.",
+      message: "Could not verify your email address. Please check your 8-digit code or try again.",
     });
   } finally {
     client?.release();
