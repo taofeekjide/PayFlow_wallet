@@ -3,7 +3,7 @@ import bcrypt from "bcrypt";
 import { createHash, randomInt } from "node:crypto";
 import { pool } from "../db.js";
 import { sendEmail } from "../services/emailService.js";
-import rateLimit from "express-rate-limit";
+import { rateLimit } from "express-rate-limit";
 
 const router = Router();
 
