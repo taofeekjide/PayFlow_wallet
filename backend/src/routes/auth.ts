@@ -393,6 +393,8 @@ router.post("/login", loginLimiter, async (req, res) => {
 
     req.session.userId = user.id;
 
+    req.session.createdAt = Date.now();
+
     await new Promise<void>((resolve, reject) => {
       req.session.save((error) => {
         if (error) reject(error);
@@ -838,7 +840,12 @@ router.get("/me", async (req, res) => {
         req.session.destroy(() => resolve());
       });
 
-      res.clearCookie("payment_app.sid", { path: "/" });
+      res.clearCookie("payment_app.sid", {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: process.env.NODE_ENV === "production",
+        path: "/",
+      });
 
       return res.status(401).json({
         message: "Your session is no longer valid.",
@@ -873,7 +880,12 @@ router.post("/logout", (req, res) => {
       });
     }
 
-    res.clearCookie("payment_app.sid", { path: "/" });
+    res.clearCookie("payment_app.sid", {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+    });
 
     return res.json({
       message: "Logout successful.",
