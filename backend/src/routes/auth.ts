@@ -3,8 +3,23 @@ import bcrypt from "bcrypt";
 import { createHash, randomInt } from "node:crypto";
 import { pool } from "../db.js";
 import { sendEmail } from "../services/emailService.js";
+import rateLimit from "express-rate-limit";
 
 const router = Router();
+
+// login rate limiting
+const loginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  skipSuccessfulRequests: true,
+  message: {
+    message:
+      "Too many login attempts. Please wait 15 minutes before trying again.",
+    code: "LOGIN_RATE_LIMITED",
+  },
+});
 
 const CODE_EXPIRY_MINUTES = 30;
 const MAX_CODE_ATTEMPTS = 5;
@@ -329,7 +344,7 @@ router.post("/register", async (req, res) => {
 });
 
 // LOGIN
-router.post("/login", async (req, res) => {
+router.post("/login", loginLimiter, async (req, res) => {
   try {
     const { email, password } = req.body ?? {};
 
@@ -585,7 +600,8 @@ router.post("/reset-password", async (req, res) => {
     console.error("Password reset failed:", error);
 
     return res.status(500).json({
-      message: "Could not reset your password. Please check your 8-digit code or try again.",
+      message:
+        "Could not reset your password. Please check your 8-digit code or try again.",
     });
   } finally {
     client?.release();
@@ -731,7 +747,8 @@ router.post("/verify-email", async (req, res) => {
     console.error("Email verification failed:", error);
 
     return res.status(500).json({
-      message: "Could not verify your email address. Please check your 8-digit code or try again.",
+      message:
+        "Could not verify your email address. Please check your 8-digit code or try again.",
     });
   } finally {
     client?.release();
