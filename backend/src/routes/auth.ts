@@ -357,9 +357,10 @@ router.post("/login", loginLimiter, async (req, res) => {
     const cleanEmail = email.trim().toLowerCase();
 
     const result = await pool.query(
-      `SELECT id, full_name, email, password_hash, role, status, email_verified_at
-       FROM users
-       WHERE email = $1`,
+      `SELECT id, full_name, email, password_hash, role, status,
+      email_verified_at, session_version
+      FROM users
+      WHERE email = $1`,
       [cleanEmail],
     );
 
@@ -392,8 +393,8 @@ router.post("/login", loginLimiter, async (req, res) => {
     });
 
     req.session.userId = user.id;
-
     req.session.createdAt = Date.now();
+    req.session.sessionVersion = Number(user.session_version);
 
     await new Promise<void>((resolve, reject) => {
       req.session.save((error) => {
@@ -577,8 +578,9 @@ router.post("/reset-password", async (req, res) => {
 
     await client.query(
       `UPDATE users
-       SET password_hash = $1
-       WHERE id = $2`,
+    SET password_hash = $1,
+    session_version = session_version + 1
+    WHERE id = $2`,
       [passwordHash, resetCode.user_id],
     );
 

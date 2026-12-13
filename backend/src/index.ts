@@ -14,6 +14,7 @@ import { pool } from "./db.js";
 declare module "express-session" {
   interface SessionData {
     createdAt?: number;
+    sessionVersion?: number;
   }
 }
 
@@ -103,11 +104,33 @@ app.use(async (req, res, next) => {
   }
 
   try {
-    const result = await pool.query("SELECT status FROM users WHERE id = $1", [
-      userId,
-    ]);
+    const result = await pool.query(
+      "SELECT status, session_version FROM users WHERE id = $1",
+      [userId],
+    );
 
     const user = result.rows[0];
+
+    // Reject sessions created before a password reset or global logout.
+    if (!user || Number(user.session_version) !== req.session.sessionVersion) {
+      return req.session.destroy((error) => {
+        if (error) {
+          return next(error);
+        }
+
+        res.clearCookie("payment_app.sid", {
+          httpOnly: true,
+          sameSite: "lax",
+          secure: IS_PRODUCTION,
+          path: "/",
+        });
+
+        return res.status(401).json({
+          message: "Your session has expired. Please log in again.",
+          code: "SESSION_EXPIRED",
+        });
+      });
+    }
 
     if (!user || user.status !== "active") {
       return req.session.destroy((error) => {
