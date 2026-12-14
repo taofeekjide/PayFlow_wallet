@@ -2,12 +2,15 @@ import { randomUUID } from "node:crypto";
 import { pool } from "../db.js";
 import { createNotification } from "./notificationService.js";
 import { sendEmail } from "./emailService.js";
+import { createSecurityEvent } from "./securityEventService.js";
 
 type TransferInput = {
   senderUserId: string;
   recipientEmail: string;
   amountKobo: string;
   idempotencyKey: string;
+  ipAddress?: string | null;
+  userAgent?: string | null;
 };
 
 type TransferResult = {
@@ -261,7 +264,14 @@ async function findExistingTransfer(
 export async function transferFunds(
   input: TransferInput,
 ): Promise<TransferResult> {
-  const { senderUserId, recipientEmail, amountKobo, idempotencyKey } = input;
+  const {
+    senderUserId,
+    recipientEmail,
+    amountKobo,
+    idempotencyKey,
+    ipAddress = null,
+    userAgent = null,
+  } = input;
 
   const amount = validateAmount(amountKobo);
   const email = recipientEmail.trim().toLowerCase();
@@ -509,6 +519,22 @@ export async function transferFunds(
     await client.query("COMMIT");
     transactionStarted = false;
 
+    // to Record successful transfers in security events.
+    await createSecurityEvent({
+      userId: senderUserId,
+      eventType: "transfer.success",
+      success: true,
+      ipAddress,
+      userAgent,
+      details: {
+        transactionId: transaction.id,
+        reference: transaction.reference,
+        amountKobo: amount.toString(),
+        currency: "NGN",
+        recipientUserId: recipientUser.id,
+      },
+    });
+
     // Send emails only after the database transaction commits.
     // Email failures must never reverse a successful transfer.
     try {
@@ -554,6 +580,19 @@ export async function transferFunds(
           BigInt(existing.amountKobo) !== amount ||
           existing.recipient.email.toLowerCase() !== email
         ) {
+          await createSecurityEvent({
+            userId: senderUserId,
+            eventType: "transfer.failed",
+            success: false,
+            ipAddress,
+            userAgent,
+            details: {
+              amountKobo,
+              currency: "NGN",
+              reason: "idempotency_key_reused",
+            },
+          });
+
           throw new TransferError(
             "This request key has already been used for a different transfer.",
             409,
@@ -563,6 +602,21 @@ export async function transferFunds(
         return existing;
       }
     }
+
+    await createSecurityEvent({
+      userId: senderUserId,
+      eventType: "transfer.failed",
+      success: false,
+      ipAddress,
+      userAgent,
+      details: {
+        amountKobo,
+        currency: "NGN",
+        reason:
+          error instanceof TransferError ? error.message : "internal_error",
+        statusCode: error instanceof TransferError ? error.statusCode : 500,
+      },
+    });
 
     throw error;
   } finally {

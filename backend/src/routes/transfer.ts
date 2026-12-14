@@ -31,6 +31,8 @@ router.post("/", async (req, res, next) => {
       recipientEmail,
       amountKobo,
       idempotencyKey,
+      ipAddress: req.ip ?? null,
+      userAgent: req.get("user-agent") ?? null,
     });
 
     return res.status(result.reused ? 200 : 201).json({

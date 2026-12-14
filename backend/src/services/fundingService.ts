@@ -4,6 +4,7 @@ import { TransferError } from "./transferService.js";
 import { createAuditLog } from "./auditLogService.js";
 import { createNotification } from "./notificationService.js";
 import { sendEmail } from "./emailService.js";
+import { createSecurityEvent } from "./securityEventService.js";
 
 type FundingInput = {
   adminUserId: string;
@@ -323,8 +324,25 @@ export async function fundWallet(input: FundingInput) {
     await client.query("COMMIT");
     transactionStarted = false;
 
+    // Record successful wallet funding.
+    await createSecurityEvent({
+      userId: adminUserId,
+      eventType: "wallet.funding.success",
+      success: true,
+      ipAddress,
+      userAgent,
+      details: {
+        transactionId: transaction.id,
+        reference: transaction.reference,
+        amountKobo: amount.toString(),
+        currency: "NGN",
+        recipientUserId: recipient.id,
+        walletId: wallet.id,
+      },
+    });
+
     // Send email only after the funding transaction commits.
-    // Email failure must not undo a successful wallet funding.
+    // Email failure does not undo a successful wallet funding.
     try {
       await sendFundingEmail({
         recipientName: recipient.full_name,
@@ -386,6 +404,19 @@ export async function fundWallet(input: FundingInput) {
           BigInt(row.amount_kobo) !== amount ||
           row.email.toLowerCase() !== email
         ) {
+          await createSecurityEvent({
+            userId: adminUserId,
+            eventType: "wallet.funding.failed",
+            success: false,
+            ipAddress,
+            userAgent,
+            details: {
+              amountKobo,
+              currency: "NGN",
+              reason: "idempotency_key_reused",
+            },
+          });
+
           throw new TransferError(
             "This request key was already used for different funding.",
             409,
@@ -406,6 +437,21 @@ export async function fundWallet(input: FundingInput) {
         };
       }
     }
+
+    await createSecurityEvent({
+      userId: adminUserId,
+      eventType: "wallet.funding.failed",
+      success: false,
+      ipAddress,
+      userAgent,
+      details: {
+        amountKobo,
+        currency: "NGN",
+        reason:
+          error instanceof TransferError ? error.message : "internal_error",
+        statusCode: error instanceof TransferError ? error.statusCode : 500,
+      },
+    });
 
     throw error;
   } finally {
