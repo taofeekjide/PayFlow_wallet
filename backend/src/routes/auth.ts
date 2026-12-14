@@ -4,8 +4,28 @@ import { createHash, randomInt } from "node:crypto";
 import { pool } from "../db.js";
 import { sendEmail } from "../services/emailService.js";
 import { rateLimit } from "express-rate-limit";
+import { createSecurityEvent } from "../services/securityEventService.js";
 
 const router = Router();
+
+async function logSecurityEvent(
+  req: import("express").Request,
+  input: {
+    userId?: string | null;
+    eventType: string;
+    success?: boolean;
+    details?: Record<string, unknown>;
+  },
+): Promise<void> {
+  await createSecurityEvent({
+    userId: input.userId ?? null,
+    eventType: input.eventType,
+    success: input.success ?? true,
+    ipAddress: req.ip ?? null,
+    userAgent: req.get("user-agent") ?? null,
+    details: input.details ?? {},
+  });
+}
 
 // login rate limiting
 const loginLimiter = rateLimit({
@@ -315,6 +335,21 @@ router.post("/register", async (req, res) => {
       console.error("Verification email failed:", emailError);
     }
 
+    await logSecurityEvent(req, {
+      userId: newUser.id,
+      eventType: "account.registered",
+      success: true,
+      details: {
+        verificationEmailSent: emailSent,
+      },
+    });
+
+    await logSecurityEvent(req, {
+      userId: newUser.id,
+      eventType: "verification_code_requested",
+      success: emailSent,
+    });
+
     return res.status(201).json({
       message: emailSent
         ? "Account created successfully. Please check your email for your verification code."
@@ -367,18 +402,45 @@ router.post("/login", loginLimiter, async (req, res) => {
     const user = result.rows[0];
 
     if (!user || !(await bcrypt.compare(password, user.password_hash))) {
+      await logSecurityEvent(req, {
+        userId: user?.id ?? null,
+        eventType: "login.failed",
+        success: false,
+        details: {
+          reason: "invalid_credentials",
+        },
+      });
+
       return res.status(401).json({
         message: "Invalid email or password.",
       });
     }
 
     if (user.status !== "active") {
+      await logSecurityEvent(req, {
+        userId: user.id,
+        eventType: "login.blocked",
+        success: false,
+        details: {
+          reason: "account_inactive",
+        },
+      });
+
       return res.status(403).json({
         message: "This account is not active.",
       });
     }
 
     if (!user.email_verified_at) {
+      await logSecurityEvent(req, {
+        userId: user.id,
+        eventType: "login.blocked",
+        success: false,
+        details: {
+          reason: "email_not_verified",
+        },
+      });
+
       return res.status(403).json({
         message: "Please verify your email address before logging in.",
         code: "EMAIL_NOT_VERIFIED",
@@ -401,6 +463,11 @@ router.post("/login", loginLimiter, async (req, res) => {
         if (error) reject(error);
         else resolve();
       });
+    });
+
+    await logSecurityEvent(req, {
+      userId: user.id,
+      eventType: "login.success",
     });
 
     return res.json({
@@ -465,6 +532,12 @@ router.post("/forgot-password", async (req, res) => {
         console.error("Password reset email failed:", emailError);
       }
     }
+
+    await logSecurityEvent(req, {
+      userId: user?.id ?? null,
+      eventType: "password_reset_requested",
+      success: true,
+    });
 
     return res.json({
       message: passwordResetGenericMessage,
@@ -531,6 +604,14 @@ router.post("/reset-password", async (req, res) => {
     if (!resetCode) {
       await client.query("ROLLBACK");
 
+      await logSecurityEvent(req, {
+        eventType: "password_reset.failed",
+        success: false,
+        details: {
+          reason: "invalid_or_expired_code",
+        },
+      });
+
       return res.status(400).json({
         message:
           "Invalid, expired, or unavailable reset code. Please request a new one.",
@@ -546,6 +627,15 @@ router.post("/reset-password", async (req, res) => {
       );
 
       await client.query("COMMIT");
+
+      await logSecurityEvent(req, {
+        userId: resetCode.user_id,
+        eventType: "password_reset.failed",
+        success: false,
+        details: {
+          reason: "maximum_attempts_reached",
+        },
+      });
 
       return res.status(400).json({
         message:
@@ -565,6 +655,16 @@ router.post("/reset-password", async (req, res) => {
       );
 
       await client.query("COMMIT");
+
+      await logSecurityEvent(req, {
+        userId: resetCode.user_id,
+        eventType: "password_reset.failed",
+        success: false,
+        details: {
+          reason: "incorrect_code",
+          attempts: nextAttempts,
+        },
+      });
 
       return res.status(400).json({
         message:
@@ -592,6 +692,14 @@ router.post("/reset-password", async (req, res) => {
     );
 
     await client.query("COMMIT");
+
+    await logSecurityEvent(req, {
+      userId: resetCode.user_id,
+      eventType: "password_reset.success",
+      details: {
+        sessionsInvalidated: true,
+      },
+    });
 
     return res.json({
       message: "Your password has been reset successfully. You can now log in.",
@@ -680,6 +788,15 @@ router.post("/verify-email", async (req, res) => {
     if (!verificationCode) {
       await client.query("ROLLBACK");
 
+      await logSecurityEvent(req, {
+        userId: user.id,
+        eventType: "email_verification.failed",
+        success: false,
+        details: {
+          reason: "invalid_or_expired_code",
+        },
+      });
+
       return res.status(400).json({
         message:
           "Invalid, expired, or unavailable verification code. Please request a new one.",
@@ -695,6 +812,15 @@ router.post("/verify-email", async (req, res) => {
       );
 
       await client.query("COMMIT");
+
+      await logSecurityEvent(req, {
+        userId: user.id,
+        eventType: "email_verification.failed",
+        success: false,
+        details: {
+          reason: "maximum_attempts_reached",
+        },
+      });
 
       return res.status(400).json({
         message:
@@ -714,6 +840,16 @@ router.post("/verify-email", async (req, res) => {
       );
 
       await client.query("COMMIT");
+
+      await logSecurityEvent(req, {
+        userId: user.id,
+        eventType: "email_verification.failed",
+        success: false,
+        details: {
+          reason: "incorrect_code",
+          attempts: nextAttempts,
+        },
+      });
 
       return res.status(400).json({
         message:
@@ -738,6 +874,11 @@ router.post("/verify-email", async (req, res) => {
     );
 
     await client.query("COMMIT");
+
+    await logSecurityEvent(req, {
+      userId: user.id,
+      eventType: "email_verification.success",
+    });
 
     return res.json({
       message:
@@ -808,6 +949,12 @@ router.post("/resend-verification", async (req, res) => {
       console.error("Resend verification code failed:", emailError);
     }
 
+    await logSecurityEvent(req, {
+      userId: user.id,
+      eventType: "verification_code_requested",
+      success: true,
+    });
+
     return res.json({
       message: verificationGenericMessage,
     });
@@ -838,6 +985,15 @@ router.get("/me", async (req, res) => {
     const user = result.rows[0];
 
     if (!user || user.status !== "active") {
+      await logSecurityEvent(req, {
+        userId: req.session.userId,
+        eventType: "session.invalidated",
+        success: false,
+        details: {
+          reason: !user ? "user_not_found" : "account_inactive",
+        },
+      });
+
       await new Promise<void>((resolve) => {
         req.session.destroy(() => resolve());
       });
@@ -872,15 +1028,23 @@ router.get("/me", async (req, res) => {
 });
 
 // LOGOUT
-router.post("/logout", (req, res) => {
-  req.session.destroy((error) => {
-    if (error) {
-      console.error("Logout failed:", error);
+// LOGOUT
+router.post("/logout", async (req, res) => {
+  const userId = req.session.userId ?? null;
 
-      return res.status(500).json({
-        message: "Could not log you out, try again.",
+  try {
+    await logSecurityEvent(req, {
+      userId,
+      eventType: "logout",
+      success: true,
+    });
+
+    await new Promise<void>((resolve, reject) => {
+      req.session.destroy((error) => {
+        if (error) reject(error);
+        else resolve();
       });
-    }
+    });
 
     res.clearCookie("payment_app.sid", {
       httpOnly: true,
@@ -892,7 +1056,13 @@ router.post("/logout", (req, res) => {
     return res.json({
       message: "Logout successful.",
     });
-  });
+  } catch (error) {
+    console.error("Logout failed:", error);
+
+    return res.status(500).json({
+      message: "Could not log you out, try again.",
+    });
+  }
 });
 
 export default router;

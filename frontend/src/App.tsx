@@ -21,6 +21,7 @@ import { ForgotPasswordPage } from "./pages/ForgotPasswordPage";
 import { ResetPasswordPage } from "./pages/ResetPasswordPage";
 import { VerifyEmailPage } from "./pages/VerifyEmailPage";
 import { ResendVerificationPage } from "./pages/ResendVerificationPage";
+import SecurityEventsPage from "./pages/admin/SecurityEventsPage";
 
 function App() {
   return (
@@ -72,6 +73,11 @@ function App() {
           <Route
             path="/dashboard/admin/reports"
             element={<AdminReportsPage />}
+          />
+
+          <Route
+            path="/dashboard/admin/security-events"
+            element={<SecurityEventsPage />}
           />
         </Route>
       </Route>

@@ -16,6 +16,7 @@ import {
   ReceiptText,
   ClipboardList,
   BarChart3,
+  ShieldAlert,
 } from "lucide-react";
 import { NavLink, useNavigate } from "react-router";
 import { useAuth } from "../context/AuthContext";
@@ -96,6 +97,11 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
             label: "Audit Logs",
             path: "/dashboard/admin/audit-logs",
             icon: ClipboardList,
+          },
+          {
+            label: "Security Events",
+            path: "/dashboard/admin/security-events",
+            icon: ShieldAlert,
           },
           {
             label: "Reports & Analytics",

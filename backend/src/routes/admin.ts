@@ -204,7 +204,7 @@ router.post("/fund-wallet", async (req, res, next) => {
 
 router.use(requireAdmin);
 
-// GET /api/admin/audit-logs
+// admin audit-logs
 router.get("/audit-logs", async (req, res, next) => {
   try {
     const page = Math.max(Number(req.query.page) || 1, 1);
@@ -285,6 +285,116 @@ router.get("/audit-logs", async (req, res, next) => {
 
     return res.json({
       logs: logsResult.rows,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit),
+      },
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+// admin security-events
+router.get("/security-events", async (req, res, next) => {
+  try {
+    const pageValue = Number(req.query.page);
+    const limitValue = Number(req.query.limit);
+
+    const page = Number.isInteger(pageValue) && pageValue > 0 ? pageValue : 1;
+
+    const limit =
+      Number.isInteger(limitValue) && limitValue > 0
+        ? Math.min(limitValue, 100)
+        : 10;
+
+    const offset = (page - 1) * limit;
+
+    const eventType =
+      typeof req.query.eventType === "string"
+        ? req.query.eventType.trim().slice(0, 100)
+        : "";
+
+    const success =
+      typeof req.query.success === "string" ? req.query.success : "";
+
+    const search =
+      typeof req.query.search === "string"
+        ? req.query.search.trim().slice(0, 100)
+        : "";
+
+    const conditions: string[] = [];
+    const values: unknown[] = [];
+
+    if (eventType) {
+      values.push(eventType);
+      conditions.push(`se.event_type = $${values.length}`);
+    }
+
+    if (success === "true" || success === "false") {
+      values.push(success === "true");
+      conditions.push(`se.success = $${values.length}`);
+    }
+
+    if (search) {
+      values.push(`%${search}%`);
+      const index = values.length;
+
+      conditions.push(`
+        (
+          se.event_type ILIKE $${index}
+          OR se.ip_address ILIKE $${index}
+          OR se.user_agent ILIKE $${index}
+          OR u.full_name ILIKE $${index}
+          OR u.email ILIKE $${index}
+          OR se.user_id::text ILIKE $${index}
+        )
+      `);
+    }
+
+    const whereClause = conditions.length
+      ? `WHERE ${conditions.join(" AND ")}`
+      : "";
+
+    const countResult = await pool.query(
+      `
+        SELECT COUNT(*)::int AS total
+        FROM security_events se
+        LEFT JOIN users u ON u.id = se.user_id
+        ${whereClause}
+      `,
+      values,
+    );
+
+    const total = countResult.rows[0].total;
+
+    const eventsResult = await pool.query(
+      `
+        SELECT
+          se.id,
+          se.user_id,
+          u.full_name AS user_name,
+          u.email AS user_email,
+          se.event_type,
+          se.success,
+          se.ip_address,
+          se.user_agent,
+          se.details,
+          se.created_at
+        FROM security_events se
+        LEFT JOIN users u ON u.id = se.user_id
+        ${whereClause}
+        ORDER BY se.created_at DESC
+        LIMIT $${values.length + 1}
+        OFFSET $${values.length + 2}
+      `,
+      [...values, limit, offset],
+    );
+
+    return res.json({
+      events: eventsResult.rows,
       pagination: {
         page,
         limit,

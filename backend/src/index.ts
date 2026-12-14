@@ -10,10 +10,12 @@ import adminRouter from "./routes/admin.js";
 import notificationsRouter from "./routes/notifications.js";
 import authRouter from "./routes/auth.js";
 import { pool } from "./db.js";
+import { createSecurityEvent } from "./services/securityEventService.js";
 
 declare module "express-session" {
   interface SessionData {
     createdAt?: number;
+    lastActivityAt?: number;
     sessionVersion?: number;
   }
 }
@@ -67,6 +69,49 @@ app.use(
   }),
 );
 
+async function logSessionEvent(
+  req: express.Request,
+  eventType: string,
+  success: boolean,
+  details: Record<string, unknown> = {},
+): Promise<void> {
+  await createSecurityEvent({
+    userId: req.session.userId ?? null,
+    eventType,
+    success,
+    ipAddress: req.ip ?? null,
+    userAgent: req.get("user-agent") ?? null,
+    details,
+  });
+}
+
+function destroySession(
+  req: express.Request,
+  res: express.Response,
+  next: express.NextFunction,
+  statusCode: number,
+  message: string,
+  code?: string,
+): void {
+  req.session.destroy((error) => {
+    if (error) {
+      return next(error);
+    }
+
+    res.clearCookie("payment_app.sid", {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: IS_PRODUCTION,
+      path: "/",
+    });
+
+    return res.status(statusCode).json({
+      message,
+      ...(code ? { code } : {}),
+    });
+  });
+}
+
 // Authentication and session security middleware
 app.use(async (req, res, next) => {
   const userId = req.session.userId;
@@ -77,30 +122,44 @@ app.use(async (req, res, next) => {
 
   const now = Date.now();
 
-  // Record the session's creation time.
   if (!req.session.createdAt) {
     req.session.createdAt = now;
   }
 
+  if (!req.session.lastActivityAt) {
+    req.session.lastActivityAt = now;
+  }
+
+  // Enforce the idle session timeout.
+  if (now - req.session.lastActivityAt > SESSION_IDLE_TIMEOUT) {
+    await logSessionEvent(req, "session.expired", false, {
+      reason: "idle_timeout",
+    });
+
+    return destroySession(
+      req,
+      res,
+      next,
+      401,
+      "Your session has expired. Please log in again.",
+      "SESSION_EXPIRED",
+    );
+  }
+
   // Enforce the absolute session lifetime.
   if (now - req.session.createdAt > SESSION_ABSOLUTE_TIMEOUT) {
-    return req.session.destroy((error) => {
-      if (error) {
-        return next(error);
-      }
-
-      res.clearCookie("payment_app.sid", {
-        httpOnly: true,
-        sameSite: "lax",
-        secure: IS_PRODUCTION,
-        path: "/",
-      });
-
-      return res.status(401).json({
-        message: "Your session has expired. Please log in again.",
-        code: "SESSION_EXPIRED",
-      });
+    await logSessionEvent(req, "session.expired", false, {
+      reason: "absolute_timeout",
     });
+
+    return destroySession(
+      req,
+      res,
+      next,
+      401,
+      "Your session has expired. Please log in again.",
+      "SESSION_EXPIRED",
+    );
   }
 
   try {
@@ -111,49 +170,61 @@ app.use(async (req, res, next) => {
 
     const user = result.rows[0];
 
+    if (!user) {
+      await logSessionEvent(req, "session.invalidated", false, {
+        reason: "user_not_found",
+      });
+
+      return destroySession(
+        req,
+        res,
+        next,
+        401,
+        "Your session has expired. Please log in again.",
+        "SESSION_EXPIRED",
+      );
+    }
+
     // Reject sessions created before a password reset or global logout.
-    if (!user || Number(user.session_version) !== req.session.sessionVersion) {
-      return req.session.destroy((error) => {
-        if (error) {
-          return next(error);
-        }
-
-        res.clearCookie("payment_app.sid", {
-          httpOnly: true,
-          sameSite: "lax",
-          secure: IS_PRODUCTION,
-          path: "/",
-        });
-
-        return res.status(401).json({
-          message: "Your session has expired. Please log in again.",
-          code: "SESSION_EXPIRED",
-        });
+    if (Number(user.session_version) !== req.session.sessionVersion) {
+      await logSessionEvent(req, "session.invalidated", false, {
+        reason: "session_version_mismatch",
       });
+
+      return destroySession(
+        req,
+        res,
+        next,
+        401,
+        "Your session has expired. Please log in again.",
+        "SESSION_EXPIRED",
+      );
     }
 
-    if (!user || user.status !== "active") {
-      return req.session.destroy((error) => {
-        if (error) {
-          return next(error);
-        }
-
-        res.clearCookie("payment_app.sid", {
-          httpOnly: true,
-          sameSite: "lax",
-          secure: IS_PRODUCTION,
-          path: "/",
-        });
-
-        return res.status(403).json({
-          message: "Your account is suspended or unavailable.",
-        });
+    if (user.status !== "active") {
+      await logSessionEvent(req, "session.invalidated", false, {
+        reason: "account_inactive",
       });
+
+      return destroySession(
+        req,
+        res,
+        next,
+        403,
+        "Your account is suspended or unavailable.",
+      );
     }
 
-    next();
+    // Update activity time for the next request.
+    req.session.lastActivityAt = now;
+
+    return next();
   } catch (error) {
-    next(error);
+    await logSessionEvent(req, "session.validation_failed", false, {
+      reason: "database_error",
+    });
+
+    return next(error);
   }
 });
 
