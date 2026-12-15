@@ -17,6 +17,7 @@ import {
   ClipboardList,
   BarChart3,
   ShieldAlert,
+  FileText,
 } from "lucide-react";
 import { NavLink, useNavigate } from "react-router";
 import { useAuth } from "../context/AuthContext";
@@ -33,6 +34,11 @@ const navigation = [
     label: "Transactions",
     path: "/dashboard/transactions",
     icon: ArrowLeftRight,
+  },
+  {
+    label: "Account Statement",
+    path: "/dashboard/statement",
+    icon: FileText,
   },
 ];
 

@@ -22,6 +22,7 @@ import { ResetPasswordPage } from "./pages/ResetPasswordPage";
 import { VerifyEmailPage } from "./pages/VerifyEmailPage";
 import { ResendVerificationPage } from "./pages/ResendVerificationPage";
 import SecurityEventsPage from "./pages/admin/SecurityEventsPage";
+import StatementPage from "./pages/StatementPage";
 
 function App() {
   return (
@@ -41,7 +42,7 @@ function App() {
         <Route path="/dashboard" element={<DashboardPage />} />
         <Route path="/dashboard/send" element={<SendMoneyPage />} />
         <Route path="/dashboard/transactions" element={<TransactionsPage />} />
-
+        <Route path="/dashboard/statement" element={<StatementPage />} />
         <Route
           path="/dashboard/notifications"
           element={<NotificationsPage />}
@@ -53,28 +54,21 @@ function App() {
             path="/dashboard/admin/fund-wallet"
             element={<FundWalletPage />}
           />
-
           <Route path="/dashboard/admin/users" element={<UsersPage />} />
-
           <Route path="/dashboard/admin" element={<AdminOverviewPage />} />
-
           <Route
             path="/dashboard/admin/transactions"
             element={<AdminTransactionsPage />}
           />
-
           <Route path="/dashboard/admin/wallets" element={<WalletsPage />} />
-
           <Route
             path="/dashboard/admin/audit-logs"
             element={<AuditLogsPage />}
           />
-
           <Route
             path="/dashboard/admin/reports"
             element={<AdminReportsPage />}
           />
-
           <Route
             path="/dashboard/admin/security-events"
             element={<SecurityEventsPage />}

@@ -307,7 +307,7 @@ export function generateTransactionStatementPdf(
       .fontSize(8)
       .fillColor("#047857")
       .text("Date", 50, y + 7, { width: 90 })
-      .text("Description", 145, y + 7, { width: 130 })
+      .text("From/To", 145, y + 7, { width: 130 })
       .text("Type", 280, y + 7, { width: 65 })
       .text("Amount", 350, y + 7, {
         width: 150,
