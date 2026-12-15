@@ -2,6 +2,10 @@ import { Router } from "express";
 import { getWalletByUserId } from "../services/walletService.js";
 import { pool } from "../db.js";
 import { generateTransactionReceipt } from "../services/receiptService.js";
+import {
+  getTransactionStatement,
+  generateTransactionStatementPdf,
+} from "../services/statementService.js";
 
 const router = Router();
 
@@ -28,6 +32,126 @@ router.get("/", async (req, res, next) => {
     }
 
     return res.status(200).json({ wallet });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// transaction statement
+function isValidDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return false;
+  }
+
+  const date = new Date(`${value}T00:00:00.000Z`);
+
+  return (
+    !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
+  );
+}
+
+function validateStatementDates(
+  startDate: unknown,
+  endDate: unknown,
+): string | null {
+  if (
+    typeof startDate !== "string" ||
+    typeof endDate !== "string" ||
+    !isValidDate(startDate) ||
+    !isValidDate(endDate)
+  ) {
+    return "Please provide valid start and end dates in YYYY-MM-DD format.";
+  }
+
+  if (startDate > endDate) {
+    return "The start date cannot be after the end date.";
+  }
+
+  const start = new Date(`${startDate}T00:00:00.000Z`).getTime();
+  const end = new Date(`${endDate}T00:00:00.000Z`).getTime();
+
+  const days = (end - start) / (1000 * 60 * 60 * 24);
+
+  if (days > 365) {
+    return "Statement date range cannot exceed 366 days.";
+  }
+
+  return null;
+}
+
+// Get transaction statement.
+router.get("/statement", async (req, res, next) => {
+  try {
+    const userId = req.session.userId;
+
+    if (!userId) {
+      return res.status(401).json({
+        message: "Authentication required.",
+      });
+    }
+
+    const { startDate, endDate } = req.query;
+
+    const validationError = validateStatementDates(startDate, endDate);
+
+    if (validationError) {
+      return res.status(400).json({
+        message: validationError,
+      });
+    }
+
+    const statement = await getTransactionStatement(
+      userId,
+      startDate as string,
+      endDate as string,
+    );
+
+    if (!statement) {
+      return res.status(404).json({
+        message: "Wallet not found.",
+      });
+    }
+
+    return res.status(200).json({ statement });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Download transaction statement as PDF.
+router.get("/statement/pdf", async (req, res, next) => {
+  try {
+    const userId = req.session.userId;
+
+    if (!userId) {
+      return res.status(401).json({
+        message: "Authentication required.",
+      });
+    }
+
+    const { startDate, endDate } = req.query;
+
+    const validationError = validateStatementDates(startDate, endDate);
+
+    if (validationError) {
+      return res.status(400).json({
+        message: validationError,
+      });
+    }
+
+    const statement = await getTransactionStatement(
+      userId,
+      startDate as string,
+      endDate as string,
+    );
+
+    if (!statement) {
+      return res.status(404).json({
+        message: "Wallet not found.",
+      });
+    }
+
+    generateTransactionStatementPdf(res, statement);
   } catch (error) {
     next(error);
   }
