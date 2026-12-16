@@ -1,4 +1,4 @@
-import { apiRequest, API_BASE_URL } from "./api.js";
+import { apiRequest, VITE_API_URL } from "./api.js";
 import type { TransactionStatement } from "../types/statement.js";
 
 type StatementResponse = {
@@ -29,7 +29,7 @@ export const statementService = {
     });
 
     const response = await fetch(
-      `${API_BASE_URL}/wallet/statement/pdf?${query.toString()}`,
+      `${VITE_API_URL}/wallet/statement/pdf?${query.toString()}`,
       {
         method: "GET",
         credentials: "include",

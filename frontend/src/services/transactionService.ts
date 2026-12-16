@@ -1,7 +1,7 @@
 import { apiRequest } from "./api";
 import type { Transaction, TransactionReceipt } from "../types/transaction";
 
-const API_BASE_URL =
+const VITE_API_URL =
   import.meta.env.VITE_API_URL ?? "http://localhost:3000/api";
 
 export const transactionService = {
@@ -25,7 +25,7 @@ export const transactionService = {
 
   async downloadReceipt(transactionId: string): Promise<void> {
     const response = await fetch(
-      `${API_BASE_URL}/wallet/transactions/${transactionId}/pdf`,
+      `${VITE_API_URL}/wallet/transactions/${transactionId}/pdf`,
       {
         method: "GET",
         credentials: "include",

@@ -1,4 +1,4 @@
-export const API_BASE_URL =
+export const VITE_API_URL =
   import.meta.env.VITE_API_URL ?? "https://payment-app-3dfy.onrender.com/api";
 
 type ApiOptions = Omit<RequestInit, "body"> & {
@@ -11,7 +11,7 @@ export async function apiRequest<T>(
 ): Promise<T> {
   const { body, headers, ...requestOptions } = options;
 
-  const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+  const response = await fetch(`${VITE_API_URL}${endpoint}`, {
     ...requestOptions,
     credentials: "include",
     headers: {
