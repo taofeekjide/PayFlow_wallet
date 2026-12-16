@@ -23,11 +23,12 @@ import { VerifyEmailPage } from "./pages/VerifyEmailPage";
 import { ResendVerificationPage } from "./pages/ResendVerificationPage";
 import SecurityEventsPage from "./pages/admin/SecurityEventsPage";
 import StatementPage from "./pages/StatementPage";
+import LandingPage from "./pages/LandingPage";
 
 function App() {
   return (
     <Routes>
-      <Route path="/" element={<Navigate to="/dashboard" replace />} />
+      <Route path="/" element={<LandingPage />} />
 
       {/* Authentication */}
       <Route path="/login" element={<LoginPage />} />

@@ -263,7 +263,7 @@ export default function StatementPage() {
                   disabled={downloading || loading}
                   className="rounded-xl bg-gray-900 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-gray-700 disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  {downloading ? "Preparing PDF..." : "Download PDF"}
+                  {downloading ? "Preparing PDF..." : "Download Statement PDF"}
                 </button>
               </div>
 
