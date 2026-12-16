@@ -23,15 +23,20 @@ declare module "express-session" {
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 const SESSION_SECRET = process.env.SESSION_SECRET;
+const FRONTEND_URL = process.env.FRONTEND_URL;
 
 if (!SESSION_SECRET) {
-  throw new Error("SESSION_SECRET is missing from .env");
+  throw new Error("SESSION_SECRET is missing from environment variables.");
 }
 
 const IS_PRODUCTION = process.env.NODE_ENV === "production";
 
-const SESSION_IDLE_TIMEOUT = 1000 * 60 * 30; // 30 minutes
-const SESSION_ABSOLUTE_TIMEOUT = 1000 * 60 * 60 * 24; // 24 hours
+if (IS_PRODUCTION && !FRONTEND_URL) {
+  throw new Error("FRONTEND_URL is missing from environment variables.");
+}
+
+const SESSION_IDLE_TIMEOUT = 1000 * 60 * 30;
+const SESSION_ABSOLUTE_TIMEOUT = 1000 * 60 * 60 * 24;
 
 const PgSession = connectPgSimple(session);
 
@@ -39,14 +44,32 @@ if (IS_PRODUCTION) {
   app.set("trust proxy", 1);
 }
 
+const allowedOrigins = ["http://localhost:5173", FRONTEND_URL].filter(
+  (origin): origin is string => Boolean(origin),
+);
+
 app.use(
   cors({
-    origin: "http://localhost:5173",
+    origin: (origin, callback) => {
+      if (!origin || allowedOrigins.includes(origin)) {
+        return callback(null, true);
+      }
+
+      return callback(new Error("Origin not allowed by CORS"));
+    },
     credentials: true,
   }),
 );
 
 app.use(express.json());
+
+// Render health check
+app.get("/health", (_req, res) => {
+  res.status(200).json({
+    status: "ok",
+    message: "PayFlow API is running",
+  });
+});
 
 app.use(
   session({
@@ -130,7 +153,6 @@ app.use(async (req, res, next) => {
     req.session.lastActivityAt = now;
   }
 
-  // Enforce the idle session timeout.
   if (now - req.session.lastActivityAt > SESSION_IDLE_TIMEOUT) {
     await logSessionEvent(req, "session.expired", false, {
       reason: "idle_timeout",
@@ -146,7 +168,6 @@ app.use(async (req, res, next) => {
     );
   }
 
-  // Enforce the absolute session lifetime.
   if (now - req.session.createdAt > SESSION_ABSOLUTE_TIMEOUT) {
     await logSessionEvent(req, "session.expired", false, {
       reason: "absolute_timeout",
@@ -185,7 +206,6 @@ app.use(async (req, res, next) => {
       );
     }
 
-    // Reject sessions created before a password reset or global logout.
     if (Number(user.session_version) !== req.session.sessionVersion) {
       await logSessionEvent(req, "session.invalidated", false, {
         reason: "session_version_mismatch",
@@ -215,7 +235,6 @@ app.use(async (req, res, next) => {
       );
     }
 
-    // Update activity time for the next request.
     req.session.lastActivityAt = now;
 
     return next();
@@ -234,6 +253,6 @@ app.use("/api/wallet/transfers", transferRouter);
 app.use("/api/admin", adminRouter);
 app.use("/api/notifications", notificationsRouter);
 
-app.listen(PORT, () => {
-  console.log(`Server is running at http://localhost:${PORT}`);
+app.listen(PORT, "0.0.0.0", () => {
+  console.log(`PayFlow API is running on port ${PORT}`);
 });
