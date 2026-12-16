@@ -84,7 +84,7 @@ app.use(
     rolling: true,
     cookie: {
       httpOnly: true,
-      sameSite: "lax",
+      sameSite: IS_PRODUCTION ? "none" : "lax",
       secure: IS_PRODUCTION,
       maxAge: SESSION_IDLE_TIMEOUT,
       path: "/",
@@ -123,7 +123,7 @@ function destroySession(
 
     res.clearCookie("payment_app.sid", {
       httpOnly: true,
-      sameSite: "lax",
+      sameSite: IS_PRODUCTION ? "none" : "lax",
       secure: IS_PRODUCTION,
       path: "/",
     });
